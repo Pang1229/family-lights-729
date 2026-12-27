@@ -8,27 +8,51 @@ const pic=(i,inner='')=>'<div class="pic" style="--x:'+i%3*50+'%;--y:'+Math.floo
 const btn=(t,f,on=false)=>'<button class="'+(on?'on':'')+'" onclick="'+f+'">'+t+'</button>'
 const row=(arr,f,n)=>'<nav>'+arr.map((t,i)=>btn(t,f+'('+i+')',i===n)).join('')+'</nav>'
 function speak(text){
- window.speechSynthesis?.cancel()
+ stopVoice()
  if(!window.speechSynthesis){alert('此浏览器暂时不能朗读，请看屏幕上的文字。');return}
- let u=new SpeechSynthesisUtterance(text);u.lang='zh-CN';u.rate=.9;speechSynthesis.speak(u)
+ let u=new SpeechSynthesisUtterance(text);u.lang='zh-CN';u.rate=.9;narration=u;mix(true)
+ u.onend=u.onerror=()=>{if(narration===u){narration=null;mix(false)}}
+ speechSynthesis.speak(u)
+}
+const song=new Audio('river.mp3')
+song.loop=true
+song.preload='none'
+let narration,muted=false,ctx,gain
+function mix(quiet){
+ const level=quiet?.18:.8
+ if(gain)gain.gain.setTargetAtTime(level,ctx.currentTime,.08)
+ else song.volume=level
+}
+function stopVoice(){
+ narration=null
+ window.speechSynthesis?.cancel()
+ mix(false)
+}
+function refreshMusic(){
+ const control=$('#music')
+ if(control)control.textContent=music?'关闭音乐':'打开音乐'
 }
 function sound(){
- if(music){music.close();music=null;return}
- if(!window.AudioContext)return
- const a=music=new AudioContext()
- function phrase(){if(music!==a)return
- ;[196,293.66,392,440,329.63,293.66,246.94,293.66].forEach((hz,i)=>{
- const o=a.createOscillator(),g=a.createGain(),t=a.currentTime+i*1.3
- o.frequency.value=hz;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.035,t+.2);g.gain.exponentialRampToValueAtTime(.0001,t+3);o.connect(g).connect(a.destination);o.start(t);o.stop(t+3)})
- setTimeout(phrase,10400)}
- phrase()
+ if(music){muted=true;music=false;song.pause();refreshMusic();return}
+ muted=false
+ try{
+ if(!ctx&&window.AudioContext){
+ ctx=new AudioContext()
+ gain=ctx.createGain()
+ ctx.createMediaElementSource(song).connect(gain).connect(ctx.destination)
+ }
+ ctx?.resume()
+ }catch{gain=null}
+ mix(!!narration)
+ music=true;refreshMusic()
+ song.play().catch(()=>{if(song.paused){music=false;refreshMusic()}})
 }
-function start(){if(!music)sound();go(1)}
+function start(){if(!music&&!muted)sound();go(1)}
 function go(n){page=n;slide=0;draw()}
-function manual(){auto=false;clearTimeout(timer);window.speechSynthesis?.cancel();if($('#play'))$('#play').textContent='自动欣赏'}
+function manual(){auto=false;clearTimeout(timer);stopVoice();if($('#play'))$('#play').textContent='自动欣赏'}
 function play(){if(auto)return manual();auto=true;go(0)}
 function draw(){
- clearTimeout(timer);request?.abort();mic?.abort();window.speechSynthesis?.cancel()
+ clearTimeout(timer);request?.abort();mic?.abort();stopVoice()
  main.className=page===0||page===6?'cover':''
  let art=pic([0,1,2,8,0,[3,4,7][slide],8][page]),body='',voice=''
  if(page===0||page===6){
@@ -50,7 +74,7 @@ function draw(){
  }else{
  voice=scenes[slide];body='<small>AI 生成的未来构想 · '+(slide+1)+' / 3</small><p>'+voice+'</p>'+row(['城市','乡村','能源'],'gallery',slide)
  }
- main.innerHTML=(page>0&&page<6?'<header><select aria-label="选择章节" onchange="manual();go(+this.value)">'+titles.map((t,i)=>'<option value="'+i+'" '+(i===page?'selected':'')+'>'+t+'</option>').join('')+'</select>'+btn('听我讲解','readPage()')+'</header>':'')+'<section class="'+(page===0?'intro':'')+'">'+art+'<article>'+(page&&page<6?'<h1>'+titles[page]+'</h1>':'')+body+'</article></section>'+(page>0&&page<6?'<footer>'+btn('上一章','manual();go(page-1)')+'<button id="play" onclick="play()">'+(auto?'暂停欣赏':'自动欣赏')+'</button>'+btn(page===5?'尾声':'下一章','manual();go(page+1)',true)+'</footer>'+btn(music?'关闭音乐':'打开音乐','sound();this.textContent=music?\'关闭音乐\':\'打开音乐\''):'')
+ main.innerHTML=(page>0&&page<6?'<header><select aria-label="选择章节" onchange="manual();go(+this.value)">'+titles.map((t,i)=>'<option value="'+i+'" '+(i===page?'selected':'')+'>'+t+'</option>').join('')+'</select>'+btn('听我讲解','readPage()')+'</header>':'')+'<section class="'+(page===0?'intro':'')+'">'+art+'<article>'+(page&&page<6?'<h1>'+titles[page]+'</h1>':'')+body+'</article></section>'+(page>0&&page<6?'<footer>'+btn('上一章','manual();go(page-1)')+'<button id="play" onclick="play()">'+(auto?'暂停欣赏':'自动欣赏')+'</button>'+btn(page===5?'尾声':'下一章','manual();go(page+1)',true)+'</footer>':'')+(page||music?'<button id="music" onclick="sound()">'+(music?'关闭音乐':'打开音乐')+'</button>':'')
  main.dataset.voice=voice
  if(page===1)compare(50)
  if(page===2)monitor()
@@ -60,7 +84,7 @@ function draw(){
  if(auto){
  if(!page)main.insertAdjacentHTML('beforeend',btn('暂停欣赏','manual();go(1)'))
  if(window.speechSynthesis)speak(voice)
- if(page===6){auto=false;if(music)sound();return}
+ if(page===6){auto=false;return}
  let elapsed=0
  const step=()=>{elapsed++
  if(page===1)compare(Math.min(100,elapsed*8))
